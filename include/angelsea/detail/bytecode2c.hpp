@@ -3,6 +3,7 @@
 #pragma once
 
 #include "angelsea/detail/util.hpp"
+#include <cstdint>
 #include <angelscript.h>
 #include <angelsea/config.hpp>
 #include <angelsea/detail/bytecodeinstruction.hpp>

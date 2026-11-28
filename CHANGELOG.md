@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-28
+
+### Fixed
+
+- Build on Linux with GCC: `bytecode2c.hpp`, `bytecode2c.cpp` and `mirjit.cpp` include `<cstdint>`, which fmt 12.2 no longer provides.
+- Build the 32-bit AOT target: fmt moves back to the stable 12.1.0, because 12.2.0 and 12.2.1 removed `uint128_fallback::operator~`, which their hexfloat formatting still uses on targets without a native 128-bit integer.
+
+**Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.1...v0.3.2
+
 ## [0.3.1] - 2026-11-28
 
 ### Added

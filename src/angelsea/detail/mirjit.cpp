@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <algorithm>
+#include <cstdint>
 #include <angelscript.h>
 #include <angelsea/detail/aot.hpp>
 #include <angelsea/detail/bytecode2c.hpp>

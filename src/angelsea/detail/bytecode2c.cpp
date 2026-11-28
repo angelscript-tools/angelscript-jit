@@ -3,6 +3,7 @@
 #include "angelsea/config.hpp"
 #include "angelsea/detail/runtime.hpp"
 #include "as_objecttype.h"
+#include <cstdint>
 #include <algorithm>
 #include <angelscript.h>
 #include <angelsea/detail/bytecode2c.hpp>
