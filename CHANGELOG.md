@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-28
+
+### Added
+
+- `scripts/check-submodule-pins.py` fails when a submodule is pinned to a commit that is not a stable release tag (`--report` also lists newer releases); `scripts/submodule-pins.json` holds the exceptions and CI runs the gate in a `submodule-pins` job. `vendor/mir`, the fork without tags, is the only exception.
+
+### Changed
+
+- Submodules now sit on stable releases: fmt 12.2.1 (was a development commit after 11.2.0), Catch2 v3.16.1 (was v3.9.0 plus two commits) and nanobench v4.6.0 (was v4.3.11 plus six commits). The Catch2 suite passes (55 test cases).
+- Include `<fmt/format.h>` and `<string>` where `fmt::format` and `std::string` are used, which fmt 12 no longer provides through `<fmt/core.h>`.
+- The MIR submodule points to the angelscript-tools fork, and `CONTRIBUTING.md` says why `git submodule update --remote` must not be used.
+- README links moved to the angelscript-tools organization and the README follows the shared structure.
+
+**Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.0...v0.3.1
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

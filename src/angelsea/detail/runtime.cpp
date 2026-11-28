@@ -12,7 +12,7 @@
 #include <as_scriptobject.h>
 #include <as_texts.h>
 #include <bit>
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 static asCContext&      asea_get_context(asSVMRegisters* regs) { return static_cast<asCContext&>(*regs->ctx); }
 static asCScriptEngine& asea_get_engine(asSVMRegisters* regs) {

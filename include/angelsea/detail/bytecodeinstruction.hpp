@@ -12,8 +12,9 @@
 #include <as_scriptfunction.h>
 #include <bit>
 #include <cstddef>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 

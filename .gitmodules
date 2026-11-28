@@ -1,3 +1,4 @@
+# The pin is the commit. Never run `git submodule update --remote`: it would follow this branch and lose the aarch64 fixes.
 [submodule "vendor/mir"]
 	path = vendor/mir
 	url = https://github.com/angelscript-tools/mir.git

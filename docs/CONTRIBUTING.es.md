@@ -40,6 +40,8 @@ python differential/generate.py --seed 1 --count 120 --out build-gen
 
 Hay más sobre la suite en [TESTS.md](TESTS.md).
 
+Cada submódulo está fijado al commit de una etiqueta de versión estable, nunca a una rama de desarrollo. `python scripts/check-submodule-pins.py --report` lo comprueba (CI lo ejecuta) y lista las versiones más nuevas. Para actualizar uno, cambia a la etiqueta nueva dentro del submódulo y haz commit del nuevo pin. Nunca ejecutes `git submodule update --remote`: `vendor/mir` sigue un fork sin etiquetas y perdería las correcciones de aarch64 (es la única excepción, listada en `scripts/submodule-pins.json`).
+
 ## Estilo
 
 C++20. Sigue `.clang-format`. Los ayudantes de Python usan Python 3 sin dependencias.

@@ -1,0 +1,3 @@
+{
+  "vendor/mir": "organization fork of MIR without release tags; the pin carries the aarch64 fixes and must not follow a branch"
+}

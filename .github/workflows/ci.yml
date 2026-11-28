@@ -28,6 +28,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  submodule-pins:
+    name: Submodules are pinned to stable releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/check-submodule-pins.py --report
+
   test:
     name: AngelScript ${{ matrix.angelscript }} (${{ matrix.target.os }} ${{ matrix.target.arch }})
     runs-on: ${{ matrix.target.runner }}

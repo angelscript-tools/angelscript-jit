@@ -40,6 +40,8 @@ python differential/generate.py --seed 1 --count 120 --out build-gen
 
 More about the suite is in [docs/TESTS.md](docs/TESTS.md).
 
+Every submodule is pinned to the commit of a stable release tag, never to a development branch. `python scripts/check-submodule-pins.py --report` checks it (CI runs it) and lists newer releases. To update one, check out the new tag inside the submodule and commit the new pin. Never run `git submodule update --remote`: `vendor/mir` follows a fork without tags and would lose the aarch64 fixes (it is the one exception, listed in `scripts/submodule-pins.json`).
+
 ## Style
 
 C++20. Follow `.clang-format`. The Python helpers use plain Python 3 with no dependencies.
