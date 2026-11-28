@@ -40,7 +40,9 @@ engine->SetEngineProperty(asEP_BUILD_WITHOUT_LINE_CUES, true);
 
 angelsea::JitConfig config;
 angelsea::Jit jit(config, *engine);
-assert(engine->SetJITCompiler(&jit) >= 0);
+if (engine->SetJITCompiler(&jit) < 0) {
+    // the engine rejected the JIT: check the interface version set above
+}
 ```
 
 Los parámetros, las funciones de configuración por función y el límite de hilos están en [USAGE.es.md](USAGE.es.md). Un proyecto completo está en [`example/hello/`](../example/hello).
@@ -83,11 +85,14 @@ Abre una [incidencia](https://github.com/angelscript-tools/angelscript-jit/issue
 
 | Proyecto | Uso |
 | --- | --- |
-| [angelscript-cli](https://github.com/angelscript-tools/angelscript-cli) | Ejecuta, comprueba y depura scripts desde la terminal. Sus compilaciones con JIT usan este repositorio |
 | [angelscript-lsp](https://github.com/angelscript-tools/angelscript-lsp) | Soporte del editor para VS Code |
+| [angelscript-cli](https://github.com/angelscript-tools/angelscript-cli) | Ejecuta, comprueba y depura scripts desde la terminal. Sus compilaciones con JIT usan este repositorio |
+| [angelscript-mcp](https://github.com/angelscript-tools/angelscript-mcp) | Servidor MCP para que los agentes de IA comprueben y naveguen scripts |
+| [angelscript-agent-kit](https://github.com/angelscript-tools/angelscript-agent-kit) | Skill e instalación en un paso para Claude Code, Codex, Gemini CLI y Antigravity |
 | [angelscript-dap](https://github.com/angelscript-tools/angelscript-dap) | Núcleo del depurador |
-| [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Compilaciones del SDK parcheado de versiones anteriores de AngelScript |
 | [angelscript-debugger-example](https://github.com/angelscript-tools/angelscript-debugger-example) | Una aplicación que muestra cómo usar el depurador |
+| [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Compilaciones del SDK parcheado de versiones anteriores de AngelScript |
+| [tree-sitter-angelscript](https://github.com/angelscript-tools/tree-sitter-angelscript) | Gramática de Tree-sitter que usa el servidor de lenguaje |
 
 ### Proyectos similares
 

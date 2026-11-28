@@ -40,7 +40,9 @@ engine->SetEngineProperty(asEP_BUILD_WITHOUT_LINE_CUES, true);
 
 angelsea::JitConfig config;
 angelsea::Jit jit(config, *engine);
-assert(engine->SetJITCompiler(&jit) >= 0);
+if (engine->SetJITCompiler(&jit) < 0) {
+    // the engine rejected the JIT: check the interface version set above
+}
 ```
 
 Tunables, per-function callbacks and the thread-safety limit are in [docs/USAGE.md](docs/USAGE.md). A complete project is in [`example/hello/`](example/hello).
@@ -83,11 +85,14 @@ Open an [issue](https://github.com/angelscript-tools/angelscript-jit/issues) wit
 
 | Project | Use |
 | --- | --- |
-| [angelscript-cli](https://github.com/angelscript-tools/angelscript-cli) | Run, check and debug scripts from the terminal. Its JIT builds use this repository |
 | [angelscript-lsp](https://github.com/angelscript-tools/angelscript-lsp) | Editor support for VS Code |
+| [angelscript-cli](https://github.com/angelscript-tools/angelscript-cli) | Run, check and debug scripts from the terminal. Its JIT builds use this repository |
+| [angelscript-mcp](https://github.com/angelscript-tools/angelscript-mcp) | MCP server so AI agents check and navigate scripts |
+| [angelscript-agent-kit](https://github.com/angelscript-tools/angelscript-agent-kit) | Skill and one-step installs for Claude Code, Codex, Gemini CLI and Antigravity |
 | [angelscript-dap](https://github.com/angelscript-tools/angelscript-dap) | Debugger core |
-| [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Patched SDK builds of older AngelScript releases |
 | [angelscript-debugger-example](https://github.com/angelscript-tools/angelscript-debugger-example) | A host that shows how to use the debugger |
+| [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Patched SDK builds of older AngelScript releases |
+| [tree-sitter-angelscript](https://github.com/angelscript-tools/tree-sitter-angelscript) | Tree-sitter grammar the language server uses |
 
 ### Similar projects
 
