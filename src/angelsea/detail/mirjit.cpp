@@ -403,7 +403,10 @@ static std::optional<unsigned long long> bytecode_fingerprint(asIScriptFunction&
 	};
 	const auto type_pointer = [&](const asCObjectType* type) {
 		if (type != nullptr) {
-			type_id(type->GetTypeId());
+			// GetTypeId assigns an ID to an engine-internal type, such as the function handle type, the first time it
+			// is asked, and an engine that still holds such an ID at shutdown can fail. The declaration is the same
+			// text without registering anything.
+			append(asCDataType::CreateType(const_cast<asCObjectType*>(type), false).Format(nullptr, true).AddressOf());
 		} else {
 			append("");
 		}

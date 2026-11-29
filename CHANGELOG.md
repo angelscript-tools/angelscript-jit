@@ -40,6 +40,11 @@
   float-to-unsigned casts for negative inputs and upper-range positive inputs in both register and frame slots.
   Hand inputs outside the SDK's cast range back to the VM. SDKs before 2.39 always convert through the signed type,
   so on them the upper half of the unsigned range is also left to the VM.
+- Compute the AOT fingerprint of reference-copy and free operands from the type declaration instead of its type ID.
+  Asking an engine-internal type, such as the function handle type, for its ID registered it as a side effect, and
+  the engine then crashed at shutdown on Windows x86 when an AOT library with funcdef handles was loaded. The
+  fingerprint text is unchanged, so existing artifacts still load.
+- Print the first differing lines when an AOT corpus script mismatches, so the CI log shows the cause.
 
 **Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.2...HEAD
 

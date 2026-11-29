@@ -237,6 +237,7 @@ for f in "$here"/scripts/*.as "$here"/bench/*.as "$here"/scripts/arrays/list_val
 	loaded=$(echo "$out" | loaded_count)
 	if echo "$out" | grep -q "MISMATCH" || ! echo "$out" | grep -q "all scripts match"; then
 		echo "MISMATCH $b"; fail=1
+		echo "$out" | grep -v '^ok ' | head -20 | sed 's/^/    /'
 	elif [ "${loaded:-0}" -eq 0 ]; then
 		echo "LOAD FAIL $b (no AOT functions installed)"; fail=1
 	elif [ "$b" = direct_call_frames ] && {
