@@ -1,17 +1,22 @@
-# The pin is the commit. Never run `git submodule update --remote`: it would follow this branch and lose the aarch64 fixes.
+# The gitlink is the pin; `tag` names it and CI checks they match. Never run `git submodule update --remote`.
+# `vendor/mir` is the organization fork released through `asea-N` tags (carrying the aarch64 fixes), never a branch.
 [submodule "vendor/mir"]
 	path = vendor/mir
 	url = https://github.com/angelscript-tools/mir.git
-	branch = main
+	tag = asea-1
 [submodule "vendor/angelscript"]
 	path = vendor/angelscript
 	url = https://github.com/anjo76/angelscript.git
+	tag = v2.39.0
 [submodule "vendor/fmt"]
 	path = vendor/fmt
 	url = https://github.com/fmtlib/fmt.git
+	tag = 12.1.0
 [submodule "tests/vendor/Catch2"]
 	path = tests/vendor/Catch2
 	url = https://github.com/catchorg/Catch2.git
+	tag = v3.16.1
 [submodule "tests/vendor/nanobench"]
 	path = tests/vendor/nanobench
 	url = https://github.com/martinus/nanobench.git
+	tag = v4.6.0
