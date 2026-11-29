@@ -33,7 +33,7 @@ Optional: [**Catch2**](https://github.com/catchorg/Catch2/tree/devel) for testin
 
 ### 1. Use the vendored versions
 
-By default the dependencies are vendored as Git submodules. When you add Angelsea as a CMake subdirectory you can link the targets it provides for them. To use the AngelScript version we vendor in your own project, link `asea_angelscript`.
+By default the dependencies are vendored as Git submodules. Every submodule gitlink is pinned to the commit of a stable release tag named by `tag =` in [`.gitmodules`](../.gitmodules), and `python scripts/check-submodule-pins.py` (run in CI) checks they match; `vendor/mir` points to the organization fork released through `asea-N` tags, and `vendor/fmt` stays at `12.1.0` until a fixed release ships that restores `uint128_fallback::operator~` for 32-bit AOT targets. Never run `git submodule update --remote`—to bump a dependency, check out the new stable tag inside the submodule, update `tag =` in `.gitmodules`, and commit both together. When you add Angelsea as a CMake subdirectory you can link the targets it provides for them. To use the AngelScript version we vendor in your own project, link `asea_angelscript`. Stage the moved submodule and `.gitmodules` (`git add`) before running the gate: it compares the tag with the recorded gitlink and fails when the checkout differs.
 
 > [!WARNING]
 > Upstream MIR has not seen activity in a year. A downstream fork works around specific problems:

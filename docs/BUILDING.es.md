@@ -33,7 +33,7 @@ Opcionales: [**Catch2**](https://github.com/catchorg/Catch2/tree/devel) para las
 
 ### 1. Usar las versiones incluidas
 
-Por defecto las dependencias se incluyen como submódulos de Git. Al añadir Angelsea como subdirectorio de CMake puedes enlazar los destinos que ofrece para ellas. Para usar en tu proyecto la versión de AngelScript que incluimos, enlaza `asea_angelscript`.
+Por defecto las dependencias se incluyen como submódulos de Git. Cada gitlink de submódulo está fijado al commit de una etiqueta de versión estable indicada mediante `tag =` en [`.gitmodules`](../.gitmodules), y `python scripts/check-submodule-pins.py` (ejecutado en CI) comprueba que coincidan; `vendor/mir` apunta al fork de la organización publicado con etiquetas `asea-N`, y `vendor/fmt` permanece en `12.1.0` hasta que salga una versión corregida que restaure `uint128_fallback::operator~` para destinos AOT de 32 bits. Nunca ejecutes `git submodule update --remote`: para actualizar una dependencia, cambia a la nueva etiqueta estable dentro del submódulo, actualiza `tag =` en `.gitmodules` y haz commit de ambos cambios juntos. Al añadir Angelsea como subdirectorio de CMake puedes enlazar los destinos que ofrece para ellas. Para usar en tu proyecto la versión de AngelScript que incluimos, enlaza `asea_angelscript`. Añade al índice el submódulo movido y `.gitmodules` (`git add`) antes de ejecutar la comprobación: compara la etiqueta con el gitlink registrado y falla si la copia de trabajo es distinta.
 
 > [!WARNING]
 > El MIR original lleva un año sin actividad. Un fork derivado evita problemas concretos:

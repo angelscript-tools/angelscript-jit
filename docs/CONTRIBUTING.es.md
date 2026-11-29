@@ -40,7 +40,7 @@ python differential/generate.py --seed 1 --count 120 --out build-gen
 
 Hay más sobre la suite en [TESTS.md](TESTS.md).
 
-Cada submódulo está fijado al commit de una etiqueta de versión estable, nunca a una rama de desarrollo. `python scripts/check-submodule-pins.py --report` lo comprueba (CI lo ejecuta) y lista las versiones más nuevas. Para actualizar uno, cambia a la etiqueta nueva dentro del submódulo y haz commit del nuevo pin. Nunca ejecutes `git submodule update --remote`: `vendor/mir` sigue un fork sin etiquetas y perdería las correcciones de aarch64 (es la única excepción, listada en `scripts/submodule-pins.json`).
+Cada submódulo está fijado al commit de una etiqueta de versión estable, con `tag =` en `.gitmodules` indicando esa etiqueta (incluidas las etiquetas `asea-N` en el fork `vendor/mir`). `python scripts/check-submodule-pins.py --report` comprueba que el gitlink y `tag` coincidan (CI lo ejecuta) y lista las versiones más nuevas. Para actualizar uno, cambia a la nueva etiqueta dentro del submódulo, actualiza `tag =` en `.gitmodules` y haz commit de ambos cambios juntos. Nunca ejecutes `git submodule update --remote`. Añade al índice el submódulo movido y `.gitmodules` (`git add`) antes de ejecutar la comprobación: compara la etiqueta con el gitlink registrado y falla si la copia de trabajo es distinta.
 
 ## Estilo
 
