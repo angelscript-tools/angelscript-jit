@@ -2,7 +2,11 @@
 
 **[English](../README.md)** | **[Español](README.es.md)**
 
-Un compilador JIT para AngelScript, escrito en C++20 sobre el runtime [MIR](https://github.com/vnmakarov/mir). Los scripts con mucho cálculo se ejecutan entre 6 y 11 veces más rápido que en el intérprete. Es un fork mantenido de [asumagic/angelsea](https://github.com/asumagic/angelsea) (BSD-2-Clause) que mantiene el JIT funcionando en la versión actual de AngelScript. Es software en fase alfa, igual que el original.
+Un compilador JIT para AngelScript, escrito en C++20 sobre el runtime [MIR](https://github.com/vnmakarov/mir).
+En las [pruebas de rendimiento en x64](BENCHMARKS.md), `loops` se ejecutó entre 26,5 y 44,3 veces más rápido que
+en el intérprete y `matmul` fue 14,6 veces más rápido en ambas plataformas. Este fork mantenido de
+[asumagic/angelsea](https://github.com/asumagic/angelsea) (BSD-2-Clause) mantiene el JIT funcionando en la versión
+actual de AngelScript. Es software en fase alfa, igual que el original.
 
 La biblioteca, el destino de CMake (`angelsea`) y el espacio de nombres de C++ conservan los nombres del original, para poder enviar los cambios de vuelta.
 
@@ -12,20 +16,31 @@ Interfaces: `asIJITCompilerV2` (AngelScript 2.37.0 y posteriores) y `asIJITCompi
 
 | AngelScript | Windows x64 | Linux x64 | Linux arm64 | macOS arm64 | macOS x64 | x86 de 32 bits |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2.39.0 (actual) | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | solo AOT |
-| 2.38.0 | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ |
-| 2.37.0 | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ |
-| 2.36.1 a 2.31.2 (interfaz V1) | 🧪 | 🧪 | | | ❌ | ❌ |
+| 2.39.0 (actual) | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | solo AOT |
+| 2.38.0 | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ |
+| 2.37.0 | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ |
+| 2.36.1 y 2.35.1 (interfaz V1) | 🧪 | 🧪 | | | | ❌ |
+| 2.34.0 a 2.31.2 (interfaz V1) | 🧪 | | | | | ❌ |
 | 2.30.2 y anteriores | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
-✅ probado en cada push. ⚠️ trabajo experimental de CI. 🧪 comprobado a mano, no en CI. ❌ no compatible. **Solo AOT**: sin compilador en tiempo de ejecución; carga una biblioteca generada con `Jit::ExportModuleC`. Los detalles, otras arquitecturas y notas están en [PLATFORMS.es.md](PLATFORMS.es.md).
+✅ cubierto por las pruebas regulares de CI. ⚠️ trabajo experimental de CI. 🧪 comprobado fuera de CI.
+❌ no compatible.
+**Solo AOT** carga una biblioteca generada con `Jit::ExportModuleC` sin compilador en tiempo de ejecución.
+Linux arm64 superó las pruebas en QEMU. macOS x64 y arm64 quedan pendientes de verificación en CI.
+Consulta [Plataformas](PLATFORMS.es.md) para ver qué scripts del corpus se ejecutan en cada SDK y plataforma.
 
 ## Qué añade este fork
 
 - Las excepciones de script que lanzan las funciones de la aplicación ya no se pierden.
 - Lecturas y escrituras en aarch64 con desplazamientos sin alinear, y tres defectos de MIR, corregidos en `vendor/mir`.
-- Las variables de la VM viven en registros y las llamadas entre funciones de script se preparan en línea.
-- Interfaz V1 (2.31.2 a 2.36.1) y **AOT**: `Jit::ExportModuleC` escribe el C de un módulo, cualquier compilador de C lo construye y `Jit::LoadAot` lo instala.
+- Las variables de la VM pueden quedar en registros. Las llamadas de interfaz y por puntero a funciones de
+  script ya resueltas pueden preparar la pila en línea.
+- Los lotes de compilación anticipada del JIT y las exportaciones AOT pueden llamar directamente a funciones
+  de script conocidas del mismo módulo.
+- La aplicación puede activar la indexación de arreglos de tipos primitivos con `JitConfig::array_access`.
+  La suspensión estricta desactiva la ruta rápida.
+- Interfaz V1 (2.31.2 a 2.36.1) y **AOT**. `Jit::ExportModuleC` escribe el C de un módulo para gcc, clang o MSVC.
+  `Jit::LoadAot` comprueba la exportación e instala las funciones compatibles.
 - x86 de 32 bits mediante AOT, con thiscall de MSVC.
 - Una prueba diferencial con programas aleatorios (`tests/differential`).
 
@@ -71,7 +86,7 @@ Para usar tus propias dependencias o añadirlo como subdirectorio de CMake, cons
 
 ## Hoja de ruta
 
-- macOS x64: diagnosticar el fallo en CI y añadir AOT con `.dylib`.
+- Verificar macOS x64 y arm64 en CI y añadir AOT con `.dylib`.
 - x86 de 32 bits: verificar 2.37, 2.38 y la interfaz V1.
 - Rendimiento: inlining de funciones de script pequeñas, sacar las comprobaciones de límites de arreglos de los bucles y sustituir los opcodes que aún usan respaldo.
 

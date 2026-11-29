@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in primitive array indexing for JIT and AOT through `JitConfig::array_access`. AOT validates the host layout
+  before installing affected functions.
+- Differential and AOT coverage for floating-point casts to each integer width, and AOT probes for strict
+  suspension compatibility with line cues and inline script calls.
+
+### Changed
+
+- Compile `SwapPtr`, `LdGRdR4`, `ChkRefS`, `ClrHi`, `AllocMem`, `SetListSize`, `PshListElmnt`, `SetListType` and
+  list-pattern `FREE` for JIT and AOT.
+- Inline `CALLINTF` and `CallPtr` frame preparation for resolved script callees in JIT and AOT when the call stack
+  and current stack block have room.
+- Batch eager compilation per module. Call known script functions directly by C symbol within the same eager JIT
+  batch or AOT export, up to the existing script call-depth limit.
+- Record direct-call dependencies in AOT exports so the loader can skip callers whose callees cannot be installed.
+- Match the AOT library and manifest by export identifier, check versioned bytecode fingerprints and resolve externs
+  for surviving functions. Regenerate older artifacts to load them.
+
+### Fixed
+
+- Disable the array fast path in strict suspension mode (`hack_ignore_suspend = false`) so the VM handles
+  suspension at system call instructions. Variadic index methods use the regular call path.
+- Report the caller's location when the call stack is exhausted before an indirect call pushes its frame.
+- Initialize only heap object and funcdef pointer slots when the indirect call path uses the stack growth helper.
+- Return to the VM when stack preparation fails for a known callee, before clearing its local slots or dispatching it.
+- Retire direct-call batches when a member loses its native entry, and clean up pending registrations on V1 teardown.
+- Fingerprint semantic bytecode operands for AOT. Skip functions when embedded IDs or known callee frame layouts
+  change, including callees outside the export.
+- Include the suspension mode in every AOT function fingerprint and reject artifacts exported in the other mode.
+  The new fingerprint version requires regenerating previous artifacts.
+- Skip AOT functions that depend on ambiguous function declarations or changed generic call and return-handle settings.
+- Allow V1 function user-data cleanup after the JIT is detached and destroyed.
+- Submit eager standalone functions that append lambdas during `CompileFunction` on AngelScript 2.35.1 and later.
+- Cast to the signed result type before storing promoted float-to-integer results as raw bits. Match the VM's
+  float-to-unsigned casts for negative inputs and upper-range positive inputs in both register and frame slots.
+  Hand inputs outside the SDK's cast range back to the VM. SDKs before 2.39 always convert through the signed type,
+  so on them the upper half of the unsigned range is also left to the VM.
+
+**Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.2...HEAD
+
 ## [0.3.2] - 2026-11-28
 
 ### Fixed

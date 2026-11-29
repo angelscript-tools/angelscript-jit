@@ -9,7 +9,9 @@
 #include <angelsea/fnconfig.hpp>
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
+#include <span>
 #include <unordered_map>
 #include <utility>
 
@@ -66,6 +68,7 @@ class C2Mir {
 #endif // !ASEA_NO_MIR
 
 class MirJit;
+struct AsyncMirBatch;
 
 struct LazyMirFunction {
 	MirJit*                 jit_engine;
@@ -75,20 +78,21 @@ struct LazyMirFunction {
 };
 
 struct AsyncMirFunction {
-	MirJit*                                    jit_engine;
-	asIScriptFunction*                         script_function;
-	std::vector<std::pair<asPWORD*, asPWORD>>  jit_entry_args;
+	AsyncMirBatch*                            batch;
+	asIScriptFunction*                        script_function;
+	std::vector<std::pair<asPWORD*, asPWORD>> jit_entry_args;
+	std::string                               c_name;
+	asJITFunction                            jit_function = nullptr;
+};
+
+struct AsyncMirBatch {
+	MirJit*                                   jit_engine;
+	std::vector<AsyncMirFunction>             functions;
 	std::vector<std::pair<std::string, void*>> deferred_bindings;
-	std::string                                c_name;
-	TranspiledCode                             c_source;
-	std::string                                pretty_name;
-	struct {
-		std::atomic<bool> ready;
-		asJITFunction     jit_function;
-#if !ASEA_NO_MIR
-		MIR_module_t      module;
-#endif
-	} compiled;
+	TranspiledCode                            c_source;
+	std::string                               pretty_name;
+	bool                                      compiled = false;
+	std::atomic<bool>                         ready{false};
 };
 
 class MirJit {
@@ -111,9 +115,8 @@ class MirJit {
 	/// Translates every script function and method of \p module to one C translation unit (AOT input). Returns the C
 	/// source and a manifest with one line per extern symbol: `c_name<TAB>kind<TAB>key`. Returns false when the module
 	/// has no function that could be translated.
-	/// Installs the functions of an AOT library built from \ref export_module_c: resolves every extern symbol it needs
-	/// against \p module and the engine, checks each function against its bytecode hash and hands the engine the compiled
-	/// entry points. Returns the number of functions installed (0 on any failure; nothing is installed then).
+	/// Installs functions with matching bytecode, direct dependencies and externs in \p module and the engine.
+	/// Returns the number of compiled entries installed.
 	[[nodiscard]] std::size_t load_aot(asIScriptModule& module, const char* library_path, const char* manifest_path);
 
 	[[nodiscard]] bool export_module_c(asIScriptModule& module, std::string& c_source, std::string& manifest);
@@ -121,10 +124,8 @@ class MirJit {
 	/// Triggers C translation of a lazily-compiled function. Returns `true` if the translation was actually triggered
 	/// (as it can be skipped in certain circumstances), `false` if compilation was permanently cancelled or temporarily
 	/// postponed.
-	[[nodiscard]] bool translate_lazy_function(LazyMirFunction& fn);
-	void               codegen_async_function(AsyncMirFunction& fn);
+	[[nodiscard]] bool translate_lazy_function(asIScriptFunction& fn);
 	void               link_ready_functions();
-	void               link_function(AsyncMirFunction& fn);
 
 	/// Configure a JIT entry callback to a function, where the asPWORD arg will be equal to `ud`
 	void setup_jit_callback(asIScriptFunction& function, asJITFunction callback, void* ud, bool ignore_unregister);
@@ -142,6 +143,19 @@ class MirJit {
 	void discover_fn_config();
 
 	private:
+	void queue_eager_function(asIScriptFunction& fn);
+	bool prepare_pending_function(asIScriptFunction& fn);
+	void translate_pending_batch(std::vector<asIScriptFunction*> functions);
+	void submit_batch(std::span<asIScriptFunction* const> functions);
+	void codegen_async_batch(AsyncMirBatch& batch);
+#if !ASEA_NO_MIR
+	bool compile_batch(AsyncMirBatch& batch);
+#endif
+	void link_function(AsyncMirFunction& fn);
+	void track_function(asIScriptFunction& fn);
+	void forget_function(asIScriptFunction& fn);
+	void track_direct_group(std::span<asIScriptFunction* const> functions);
+
 	JitConfig        m_config;
 	asIScriptEngine* m_engine;
 
@@ -154,14 +168,19 @@ class MirJit {
 
 	std::unordered_map<asIScriptFunction*, LazyMirFunction> m_lazy_functions;
 
-	// because the AS engine may unregister a function at any time, during the time the compile thread is working, it is
-	// possible that the asIScriptFunction* will be dangling and reallocating, causing a host of issues. since the
-	// compile thread is not manipulating any of those structures directly, when a function being compiled is being
-	// unregistered, we migrate it to the pending destructions list.
-	std::unordered_map<asIScriptFunction*, std::unique_ptr<AsyncMirFunction>> m_async_codegen_functions;
-	std::unordered_map<asIScriptFunction*, std::unique_ptr<AsyncMirFunction>> m_async_finished_functions;
-	std::vector<std::unique_ptr<AsyncMirFunction>>                            m_async_cancelled_functions;
-	std::mutex                                                                m_async_finalize_mutex;
+	// Each pending entry aliases its owning batch, which the worker can finish without accessing script functions.
+	std::unordered_map<asIScriptFunction*, std::shared_ptr<AsyncMirFunction>> m_async_functions;
+	// Native cross-function calls share a lifetime in both pending MIR batches and installed MIR/AOT code.
+	std::unordered_map<asIScriptFunction*, std::shared_ptr<std::vector<asIScriptFunction*>>> m_direct_groups;
+	std::mutex m_async_finalize_mutex;
+
+#if !ASEA_JIT_INTERFACE_V2
+	struct FunctionCleanup {
+		std::mutex mutex;
+		MirJit*    owner = nullptr;
+	};
+	std::shared_ptr<FunctionCleanup> m_function_cleanup = std::make_shared<FunctionCleanup>();
+#endif
 
 	std::mutex              m_termination_mutex;
 	std::condition_variable m_termination_cv;

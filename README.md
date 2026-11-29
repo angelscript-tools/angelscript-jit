@@ -2,7 +2,11 @@
 
 **[English](README.md)** | **[Español](docs/README.es.md)**
 
-A JIT compiler for AngelScript, written in C++20 on top of the [MIR](https://github.com/vnmakarov/mir) runtime. Scripts run 6 to 11 times faster than the interpreter on compute-heavy code. This is a maintained fork of [asumagic/angelsea](https://github.com/asumagic/angelsea) (BSD-2-Clause) that keeps the JIT working on the current AngelScript release. It is alpha-quality software, like upstream.
+A JIT compiler for AngelScript, written in C++20 on top of the [MIR](https://github.com/vnmakarov/mir) runtime.
+In the [x64 benchmarks](docs/BENCHMARKS.md), `loops` ran 26.5–44.3 times as fast as the interpreter and `matmul`
+ran 14.6 times as fast on both platforms. This maintained fork of
+[asumagic/angelsea](https://github.com/asumagic/angelsea) (BSD-2-Clause) keeps the JIT working on the current
+AngelScript release. It is alpha-quality software, like upstream.
 
 The library, the CMake target (`angelsea`) and the C++ namespace keep their upstream names, so changes can go back upstream.
 
@@ -12,20 +16,27 @@ Interfaces: `asIJITCompilerV2` (AngelScript 2.37.0 and later) and `asIJITCompile
 
 | AngelScript | Windows x64 | Linux x64 | Linux arm64 | macOS arm64 | macOS x64 | 32-bit x86 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2.39.0 (current) | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | AOT only |
-| 2.38.0 | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ |
-| 2.37.0 | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ |
-| 2.36.1 to 2.31.2 (interface V1) | 🧪 | 🧪 | | | ❌ | ❌ |
+| 2.39.0 (current) | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | AOT only |
+| 2.38.0 | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ |
+| 2.37.0 | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ |
+| 2.36.1 and 2.35.1 (interface V1) | 🧪 | 🧪 | | | | ❌ |
+| 2.34.0 to 2.31.2 (interface V1) | 🧪 | | | | | ❌ |
 | 2.30.2 and earlier | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
-✅ tested on every push. ⚠️ experimental CI job. 🧪 checked by hand, not in CI. ❌ not supported. **AOT only**: no runtime compiler; load a library built from `Jit::ExportModuleC`. Details, other architectures and notes are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
+✅ covered by regular CI. ⚠️ experimental CI job. 🧪 checked outside CI. ❌ unsupported.
+**AOT only** loads a library built from `Jit::ExportModuleC` without a runtime compiler.
+Linux arm64 passed under QEMU. macOS x64 and arm64 still need CI verification.
+See [Platforms](docs/PLATFORMS.md) for the script corpus coverage by SDK and target.
 
 ## What this fork adds
 
 - Script exceptions raised by application functions are no longer lost.
 - aarch64 loads and stores at unaligned offsets, and three MIR defects, fixed in `vendor/mir`.
-- VM variables live in registers and script-to-script calls are set up inline.
-- Interface V1 (2.31.2 to 2.36.1) and **AOT**: `Jit::ExportModuleC` writes the C of a module, any C compiler builds it, `Jit::LoadAot` installs it.
+- VM variables can live in registers. Resolved interface and function pointer calls can set up script frames inline.
+- Eager JIT batches and AOT exports can call known script functions from the same module directly.
+- Hosts can opt in to primitive array indexing with `JitConfig::array_access`. Strict suspension disables the fast path.
+- Interface V1 (2.31.2 to 2.36.1) and **AOT**. `Jit::ExportModuleC` writes the C of a module for gcc, clang or MSVC.
+  `Jit::LoadAot` checks the export and installs compatible functions.
 - 32-bit x86 through AOT, with MSVC thiscall.
 - A random-program differential test (`tests/differential`).
 
@@ -71,7 +82,7 @@ Use your own dependencies or add it as a CMake subdirectory: see [docs/BUILDING.
 
 ## Roadmap
 
-- macOS x64: diagnose the failure in CI and add AOT with `.dylib`.
+- Verify macOS x64 and arm64 in CI and add AOT with `.dylib`.
 - 32-bit x86: verify 2.37, 2.38 and interface V1.
 - Performance: inline small script functions, hoist array bounds checks, replace the remaining opcode fallbacks.
 

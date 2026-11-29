@@ -33,6 +33,35 @@ Per-function tunables can be set with a callback. For an example that uses scrip
 > [!WARNING]
 > The JIT compiler is not thread-safe with regard to multithreaded AngelScript contexts or engines.
 
+## Inline primitive array indexing
+
+Set `config.array_access` before constructing the JIT if your host registers a single-argument array template with
+a side-effect-free index method. The method must take exactly one `uint` by value and return a reference to the
+element.
+Leave `template_name` empty to disable the optimization. Use an empty `template_namespace` for a global registration.
+
+For example, if you register `containers::sequence<T>` and own the standard-layout types `HostArray` and
+`HostBuffer`, compute offsets from those types on each target. `HostArray::storage` holds the pointer to the
+buffer, `HostBuffer::length` is an `asUINT`, and `HostBuffer::first_element` marks the start of the elements.
+
+```cpp
+config.array_access = {
+    .template_name = "sequence",
+    .template_namespace = "containers",
+    .index_method = "opIndex", // Also the default.
+    .buffer_offset = offsetof(HostArray, storage),
+    .count_offset = offsetof(HostBuffer, length),
+    .data_offset = offsetof(HostBuffer, first_element),
+};
+```
+
+Use naturally aligned fields and contiguous element storage with the size the SDK reports for each primitive type.
+The fast path covers `bool`, signed and unsigned integers, `float`, and `double`. A null receiver or buffer and
+an out-of-range index replay the original VM instruction. Strict suspension (`hack_ignore_suspend = false`)
+disables the array fast path and uses the regular VM system call. Object and handle elements use the regular call
+path. Use the same descriptor and `hack_ignore_suspend` setting when exporting and loading AOT code for these
+functions.
+
 ## Ahead of time
 
 `Jit::ExportModuleC` writes `<base>.c` and `<base>.externs`. Build the C with gcc, clang or MSVC into a shared library, then install it with `Jit::LoadAot`. See [DESIGN.md](DESIGN.md).

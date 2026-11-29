@@ -15,6 +15,8 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,6 +24,9 @@
 #include <variant>
 
 namespace angelsea::detail {
+
+/// Returns zero if this instruction cannot use the configured array layout.
+int array_index_element_size(const JitConfig& config, const asCScriptEngine& engine, InsRef ins);
 
 struct TranspiledBlocks {
 	std::string forward_declarations;
@@ -40,7 +45,7 @@ struct TranspiledCode {
 
 	/// Holds whatever dynamic sources in \ref source_bits need to be held. Those will be less complete than \ref
 	/// source_bits because \ref source_bits can also refer to some static/constant strings.
-	TranspiledBlocks code_blocks;
+	std::unique_ptr<TranspiledBlocks> code_blocks;
 };
 
 class BytecodeToC {
@@ -73,20 +78,20 @@ class BytecodeToC {
 	    ExternSystemFunction,
 	    ExternTypeInfo>;
 
-	using OnMapFunctionCallback = std::function<void(asIScriptFunction&, const std::string& name)>;
 	using OnMapExternCallback   = std::function<void(const char* c_name, const ExternMapping& kind, void* raw_value)>;
 
 	BytecodeToC(const JitConfig& config, asIScriptEngine& engine, std::string c_symbol_prefix = "asea_jit");
 
-	void           prepare_new_context();
+	void           prepare_new_context(std::span<asIScriptFunction* const> functions);
 	TranspiledCode finalize_context();
 
-	void translate_function(std::string_view internal_module_name, asIScriptFunction& fn, FnConfig fn_config);
-
-	/// Configure the callback to be invoked when a function is mapped to a C
-	/// function name. This is useful to track the generated entry points in
-	/// the source code.
-	void set_map_function_callback(OnMapFunctionCallback callback) { m_on_map_function_callback = std::move(callback); }
+	std::string translate_function(
+	    std::string_view internal_module_name,
+	    asIScriptFunction& fn,
+	    FnConfig fn_config,
+	    const asIScriptModule* aot_module = nullptr,
+	    std::vector<std::string>* direct_callees = nullptr
+	);
 
 	/// Configure the callback to be invoked when the C code is declaring an
 	/// `extern` asPWORD variable that it knows the value of (through the
@@ -116,6 +121,7 @@ class BytecodeToC {
 		ERR_DIVIDE_BY_ZERO  = 1 << 2,
 		ERR_DIVIDE_OVERFLOW = 1 << 3,
 		ERR_POW_OVERFLOW    = 1 << 4,
+		ERR_OUT_OF_MEMORY   = 1 << 5,
 	};
 
 	enum class PromotedLocalKind : std::uint8_t {
@@ -133,7 +139,8 @@ class BytecodeToC {
 	};
 
 	struct FnState {
-		asIScriptFunction* fn;
+		asIScriptFunction*     fn;
+		const asIScriptModule* global_module;
 		/// Current instruction being translated (if in a callee of translate_instruction)
 		InsRef ins;
 
@@ -182,7 +189,7 @@ class BytecodeToC {
 	}
 
 	template<class... Ts>
-	void emit_forward_declaration(
+	bool emit_forward_declaration(
 	    FnState&                  state,
 	    std::string               symbol_name,
 	    fmt::format_string<Ts...> format,
@@ -190,9 +197,10 @@ class BytecodeToC {
 	) {
 		auto [it, not_already_emitted] = state.emitted_symbols.emplace(std::move(symbol_name));
 		if (!not_already_emitted) {
-			return;
+			return false;
 		}
 		emit_to(m_module_state.code_blocks.forward_declarations, format, std::forward<Ts>(format_args)...);
+		return true;
 	}
 
 	/// Determines which asBC_JitEntry instructions should be valid entry points for the JITted function, and sets the
@@ -245,13 +253,15 @@ class BytecodeToC {
 	void emit_entry_dispatch(FnState& state);
 	void emit_error_handlers(FnState& state);
 
-	void        emit_vm_fallback(FnState& state, std::string_view reason);
-	std::string jump_to_error_handler_code(FnState& state, ErrorHandler handler);
+	void        emit_vm_fallback(FnState& state, std::string_view reason, bool next_pc = false);
+	std::string jump_to_error_handler_code(FnState& state, ErrorHandler handler, bool next_pc = false);
 
 	void emit_save_sp(FnState& state);
 	void emit_save_pc(FnState& state, bool next_pc);
 
-	std::string emit_global_lookup(FnState& state, void* pointer, bool global_var_only);
+	asCGlobalProperty* find_global_property(void* pointer) const;
+	bool               can_translate_global_load(const FnState& state, void* pointer) const;
+	std::string        emit_global_lookup(FnState& state, void* pointer, bool global_var_only);
 	std::string emit_type_info_lookup(FnState& state, asITypeInfo& type);
 
 	[[nodiscard]] bool is_complex_passed_by_value(const asCDataType& type) const;
@@ -288,6 +298,7 @@ class BytecodeToC {
 	/// Emit code to perform a system call, potentially directly if config allows. On failure, a direct call is emitted.
 	/// This function never calls emit_vm_fallback; i.e. it may perform calls via the VM but it will never return from
 	/// the JIT function to do so.
+	void emit_array_index(FnState& state, int element_size);
 	void emit_system_call(FnState& state, SystemCall call);
 
 	/// Emit code to perform a direct system call (i.e. with a known signature and target). On failure, no code is
@@ -418,7 +429,6 @@ class BytecodeToC {
 	std::string      m_c_symbol_prefix;
 	const FnState*   m_active_fn_state = nullptr;
 
-	OnMapFunctionCallback m_on_map_function_callback;
 	OnMapExternCallback   m_on_map_extern_callback;
 
 	/// State for the current `prepare_new_context` context.
@@ -428,6 +438,8 @@ class BytecodeToC {
 		std::size_t      string_constant_idx = 0;
 		std::size_t      type_info_idx       = 0;
 		std::size_t      fn_idx              = 0;
+		std::unordered_map<const asIScriptFunction*, std::string> function_names;
+		std::vector<std::string>* direct_callees = nullptr;
 		std::string      fn_name;
 		std::string      fn_bytecode_ptr;
 		FnConfig         fn_config;

@@ -5,6 +5,7 @@
 #include <angelscript.h>
 
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace angelsea {
@@ -244,6 +245,24 @@ struct JitConfig {
 #endif
 	};
 	CGeneratorConfig c;
+
+	struct ArrayAccess {
+		/// Name of the registered single-argument template, without angle brackets. Empty disables the fast path.
+		std::string template_name;
+		/// Namespace of the registration. Empty selects the global namespace.
+		std::string template_namespace;
+		/// Registered method taking a uint by value and returning a reference to the template argument.
+		std::string index_method = "opIndex";
+
+		/// Offset of the buffer pointer from the array object. The buffer can be null for an empty array.
+		asPWORD buffer_offset = 0;
+		/// Offset of the asUINT element count from the buffer.
+		asPWORD count_offset = 0;
+		/// Offset of the first element from the buffer. Elements are contiguous and use the SDK's primitive sizes.
+		asPWORD data_offset = 0;
+	};
+	/// Opt in only when the registered index method returns the element address without side effects for valid indices.
+	ArrayAccess array_access = {};
 };
 
 } // namespace angelsea

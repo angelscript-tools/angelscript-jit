@@ -6,6 +6,7 @@
 #include <angelsea/detail/bytecodeinstruction.hpp>
 #include <angelsea/detail/debug.hpp>
 #include <span>
+#include <vector>
 
 namespace angelsea::detail {
 
@@ -62,6 +63,25 @@ inline BytecodeView get_bytecode(asIScriptFunction& fn) {
 	asUINT   length;
 	asDWORD* bytecode = fn.GetByteCode(&length);
 	return {std::span{bytecode, length}};
+}
+
+// Positive frame offsets (fp - offset) for heap object and funcdef pointers that the VM clears on entry.
+// Before 2.36 these are the first objVariablesOnHeap entries in objVariablePos, including temporaries.
+inline std::vector<int> heap_object_offsets(const asCScriptFunction& fn) {
+	std::vector<int> offsets;
+#if ANGELSCRIPT_VERSION >= 23600
+	for (asUINT n = fn.scriptData->variables.GetLength(); n-- > 0;) {
+		const asSScriptVariable& var = *fn.scriptData->variables[n];
+		if (var.stackOffset > 0 && var.onHeap && (var.type.IsObject() || var.type.IsFuncdef())) {
+			offsets.push_back(var.stackOffset);
+		}
+	}
+#else
+	for (asUINT i = fn.scriptData->objVariablesOnHeap; i-- > 0;) {
+		offsets.push_back(fn.scriptData->objVariablePos[i]);
+	}
+#endif
+	return offsets;
 }
 
 } // namespace angelsea::detail

@@ -4,7 +4,11 @@
 // printed output, the final context state or the exception differ. Unlike the Catch2 suite it does not know what a
 // script should print, so it works on any corpus (including generated scripts).
 
+#include "../arraylayout.hpp"
+#include "../listvalue.hpp"
+
 #include <angelscript.h>
+#include <as_scriptfunction.h>
 #include <angelsea/config.hpp>
 #include <angelsea/jit.hpp>
 
@@ -24,6 +28,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -54,19 +59,33 @@ void on_message(const asSMessageInfo* info, void* param) {
 struct Result {
 	std::string out;
 	std::string error;
+	std::string missing_native_entry;
 	int         state = -1;
+	int         list_item_type_id = asINVALID_TYPE;
+	int         cast_type_id = asINVALID_TYPE;
+	int         generic_handle_refs = 0;
+	asDWORD     suspend_probe_value = 0;
 	std::size_t hints = 0;
 	double      milliseconds = 0; // time spent running the entry points, not building or compiling
 };
 
+enum class SuspendProbe { none, line_cues, inline_call };
+
 struct Options {
-	std::string               entry = "void main()";
+	std::string              entry          = "void main()";
 	std::vector<asEBCInstr>   blacklist;
-	asEBCInstr                fallback_after = asEBCInstr(-1);
-	bool                      verbose        = false;
-	bool                      all            = false; // run every global `void f()` instead of one entry point
-	int                       time_runs      = 0;     // > 0: also report the best of that many timed runs
-	int                       only           = 0; // 1: only the VM, 2: only the JIT (for narrowing a crash down)
+	asEBCInstr               fallback_after = asEBCInstr(-1);
+	bool                     verbose        = false;
+	bool                     all            = false; // run every global `void f()` instead of one entry point
+	bool                     list_value     = false; // enable the host registration for the dynamic list fixture
+	bool                     cast_fixture   = false;
+	bool                     require_native = false;
+	bool                     aot_shared_factory = false;
+	bool                     aot_generic_handle = false;
+	SuspendProbe             suspend_probe  = SuspendProbe::none;
+	int                      time_runs      = 0; // > 0: also report the best of that many timed runs
+	int                      only           = 0; // 1: only the VM, 2: only the JIT (for narrowing a crash down)
+	std::size_t max_bytecode_bytes = angelsea::JitConfig{}.max_bytecode_bytes;
 };
 
 bool register_host(asIScriptEngine* engine) {
@@ -79,25 +98,116 @@ bool register_host(asIScriptEngine* engine) {
 	    && engine->RegisterGlobalFunction("void putchar(uint8)", asFUNCTION(put_char), asCALL_CDECL) >= 0;
 }
 
+bool shift_aot_type_ids(asIScriptEngine& engine) {
+	return engine.RegisterEnum("AotTypeIdPadding") >= 0 && engine.GetTypeIdByDecl("AotTypeIdPadding") >= 0;
+}
+
+asIScriptFunction* build_item_factory(asIScriptEngine& engine, const char* name, const char* source) {
+	auto* module = engine.GetModule(name, asGM_ALWAYS_CREATE);
+	if (module->AddScriptSection(name, source) < 0 || module->Build() < 0) {
+		return nullptr;
+	}
+	auto* type = module->GetTypeInfoByDecl("Item");
+	return type != nullptr ? type->GetFactoryByIndex(0) : nullptr;
+}
+
+bool build_shared_factory_fixture(asIScriptEngine& engine) {
+	asIScriptFunction* unrelated = nullptr;
+	if (std::getenv("ASEA_AOT_DUPLICATE_FACTORY") != nullptr) {
+		unrelated = build_item_factory(engine, "unrelated", "class Item { int value = 91; }");
+		if (unrelated == nullptr) {
+			return false;
+		}
+	}
+	auto* shared = build_item_factory(engine, "shared_items", "shared class Item { int value = 37; }");
+	if (shared == nullptr || unrelated == shared) {
+		return false;
+	}
+	const std::string declaration = shared->GetDeclaration(true, true, true);
+	return unrelated == nullptr || declaration == unrelated->GetDeclaration(true, true, true);
+}
+
+// Static storage lets the fixture count releases safely even when a stale entry drops the host's reference.
+struct AotHandle {
+	int refs = 1;
+};
+AotHandle g_aot_handle;
+
+#if ANGELSCRIPT_VERSION >= 23300
+void addref_aot_handle(AotHandle* handle) { ++handle->refs; }
+void release_aot_handle(AotHandle* handle) { --handle->refs; }
+
+void get_aot_handle(asIScriptGeneric* call) {
+	if (call->GetEngine()->GetEngineProperty(asEP_GENERIC_CALL_MODE) == 0) {
+		addref_aot_handle(&g_aot_handle);
+	}
+	call->SetReturnAddress(&g_aot_handle);
+}
+#endif
+
+bool register_generic_handle_fixture([[maybe_unused]] asIScriptEngine& engine) {
+#if ANGELSCRIPT_VERSION >= 23300
+	const bool use_auto_handle = std::getenv("ASEA_AOT_GENERIC_MODE_1") != nullptr;
+	return engine.SetEngineProperty(asEP_GENERIC_CALL_MODE, use_auto_handle) >= 0
+	    && engine.RegisterObjectType("AotHandle", 0, asOBJ_REF) >= 0
+	    && engine.RegisterObjectBehaviour("AotHandle", asBEHAVE_ADDREF, "void f()", asFUNCTION(addref_aot_handle),
+	                                      asCALL_CDECL_OBJLAST) >= 0
+	    && engine.RegisterObjectBehaviour("AotHandle", asBEHAVE_RELEASE, "void f()", asFUNCTION(release_aot_handle),
+	                                      asCALL_CDECL_OBJLAST) >= 0
+	    && engine.RegisterGlobalFunction("AotHandle@+ getAotHandle()", asFUNCTION(get_aot_handle), asCALL_GENERIC) >= 0;
+#else
+	return false;
+#endif
+}
+
+bool verify_suspend_probe(asIScriptModule& module, SuspendProbe probe) {
+	bool saw_suspend = false;
+	bool saw_call = false;
+	for (asUINT i = 0; i < module.GetFunctionCount(); ++i) {
+		asUINT length = 0;
+		const asDWORD* bytecode = module.GetFunctionByIndex(i)->GetByteCode(&length);
+		for (asUINT offset = 0; offset < length;) {
+			const auto op = static_cast<asBYTE>(bytecode[offset]);
+			if (op == asBC_CALLSYS || op == asBC_Thiscall1) {
+				return false;
+			}
+			saw_suspend |= op == asBC_SUSPEND;
+			saw_call |= op == asBC_CALL;
+			offset += static_cast<asUINT>(asBCTypeSize[asBCInfo[op].type]);
+		}
+	}
+	return probe == SuspendProbe::line_cues ? saw_suspend && !saw_call : saw_call && !saw_suspend;
+}
+
 Result run_once(const std::string& path, const Options& options, bool with_jit) {
 	Result result;
 	g_out.clear();
 	g_hints = 0;
+	g_aot_handle.refs = 1;
 
 	asIScriptEngine* engine = asCreateScriptEngine();
 	engine->SetMessageCallback(asFUNCTION(on_message), options.verbose ? &g_hints : nullptr, asCALL_CDECL);
-	engine->SetEngineProperty(asEP_BUILD_WITHOUT_LINE_CUES, true);
+	engine->SetEngineProperty(asEP_BUILD_WITHOUT_LINE_CUES, options.suspend_probe != SuspendProbe::line_cues);
 
 	angelsea::JitConfig config{};
-	config.triggers.eager                 = std::getenv("ASEA_HITS") == nullptr;
+	if (with_jit && std::getenv("ASEA_NO_ARRAY_ACCESS") == nullptr) {
+		config.array_access = array_fixture::layout();
+		if (std::getenv("ASEA_AOT") != nullptr && std::getenv("ASEA_SHIFT_ARRAY_LAYOUT") != nullptr) {
+			++config.array_access.data_offset;
+		}
+	}
+	config.max_bytecode_bytes = options.max_bytecode_bytes;
+	config.triggers.eager                 = !options.list_value && std::getenv("ASEA_HITS") == nullptr;
 	if (const char* hits = std::getenv("ASEA_HITS")) config.triggers.hits_before_func_compile = std::strtoull(hits, nullptr, 10);
 	config.experimental_stack_elision     = std::getenv("ASEA_NO_ELISION") == nullptr;
 	config.log_targets.performance_hint   = asMSGTYPE_INFORMATION;
 	config.log_targets.verbose            = asEMsgType(-1);
 	config.c.human_readable               = std::getenv("ASEA_HUMAN") != nullptr;
 	config.hack_ignore_exceptions         = std::getenv("ASEA_STRICT_EXC") == nullptr;
+	config.hack_ignore_suspend            = std::getenv("ASEA_STRICT_SUSPEND") == nullptr;
 	config.experimental_direct_continue   = std::getenv("ASEA_NO_CONTINUE") == nullptr;
-	config.experimental_register_locals   = std::getenv("ASEA_NO_REGLOCALS") == nullptr;
+	const char* no_reglocals = std::getenv("ASEA_NO_REGLOCALS");
+	config.experimental_register_locals = no_reglocals == nullptr || *no_reglocals == '\0';
 	if (const char* lvl = std::getenv("ASEA_MIR_LEVEL")) config.mir_optimization_level = std::atoi(lvl);
 	if (const char* lvl = std::getenv("ASEA_MIR_DEBUG")) config.debug.mir_debug_level = std::atoi(lvl);
 	config.debug.dump_mir_code = std::getenv("ASEA_DUMP_MIR") != nullptr;
@@ -116,18 +226,44 @@ Result run_once(const std::string& path, const Options& options, bool with_jit) 
 		engine->SetJITCompiler(jit);
 	}
 
-	if (!register_host(engine)) {
+	const char* aot = with_jit ? std::getenv("ASEA_AOT") : nullptr;
+	const bool shift_type_id = aot != nullptr
+	    && (options.list_value || (options.cast_fixture && std::getenv("ASEA_SHIFT_CAST_ID") != nullptr));
+	if (!register_host(engine) || (shift_type_id && !shift_aot_type_ids(*engine))
+	    || (options.list_value && !list_fixture::register_list_value(*engine))
+	    || (options.aot_shared_factory && !build_shared_factory_fixture(*engine))
+	    || (options.aot_generic_handle && !register_generic_handle_fixture(*engine))) {
 		result.error = "host registration failed";
 	} else {
 		CScriptBuilder builder;
 		if (builder.StartNewModule(engine, "m") < 0 || builder.AddSectionFromFile(path.c_str()) < 0
 		    || builder.BuildModule() < 0) {
 			result.error = "build failed";
+		} else if (options.suspend_probe != SuspendProbe::none
+		           && !verify_suspend_probe(*engine->GetModule("m"), options.suspend_probe)) {
+			result.error = "unexpected suspension probe bytecode";
 		} else {
-			asIScriptModule*                module = engine->GetModule("m");
+			asIScriptModule* module = engine->GetModule("m");
+			if (options.list_value) {
+				result.list_item_type_id = module->GetTypeIdByDecl("ListItem");
+			}
+			if (options.cast_fixture) {
+				if (auto* probe = module->GetFunctionByName("castProbe")) {
+					asUINT length = 0;
+					asDWORD* bytecode = probe->GetByteCode(&length);
+					for (asUINT i = 0; i < length;) {
+						const auto op = static_cast<asBYTE>(bytecode[i]);
+						if (op == asBC_Cast) {
+							result.cast_type_id = asBC_INTARG(bytecode + i);
+							break;
+						}
+						i += static_cast<asUINT>(asBCTypeSize[asBCInfo[op].type]);
+					}
+				}
+			}
 			if (jit != nullptr) {
 				// ASEA_AOT=<base>: load <base>.dll/.so and <base>.externs built from a previous ASEA_EXPORT_C=<base> run
-				if (const char* aot = std::getenv("ASEA_AOT")) {
+				if (aot != nullptr) {
 #if defined(_WIN32)
 					const std::string library = std::string{aot} + ".dll";
 #else
@@ -154,6 +290,15 @@ Result run_once(const std::string& path, const Options& options, bool with_jit) 
 				entries.push_back(function);
 			}
 
+			// Execution links an eager batch and replaces its pending callbacks.
+			std::vector<std::pair<const asCScriptFunction*, asJITFunction>> pending_entries;
+			if (with_jit && options.require_native) {
+				for (asUINT i = 0; i < module->GetFunctionCount(); ++i) {
+					const auto* function = static_cast<const asCScriptFunction*>(module->GetFunctionByIndex(i));
+					const auto pending = function->scriptData ? function->scriptData->jitFunction : nullptr;
+					pending_entries.emplace_back(function, pending);
+				}
+			}
 			if (entries.empty()) {
 				result.error = "entry point not found";
 			}
@@ -169,6 +314,9 @@ Result run_once(const std::string& path, const Options& options, bool with_jit) 
 					const char* text = context->GetExceptionString();
 					note = std::string(text ? text : "") + " @" + std::to_string(context->GetExceptionLineNumber());
 				}
+				if (options.suspend_probe != SuspendProbe::none && state == asEXECUTION_FINISHED) {
+					result.suspend_probe_value = context->GetReturnDWord();
+				}
 				context->Release();
 				if (options.all) {
 					// Everything goes into the output, so a difference names the function it happened in.
@@ -181,11 +329,19 @@ Result run_once(const std::string& path, const Options& options, bool with_jit) 
 			if (options.all && !entries.empty()) {
 				result.state = 0;
 			}
+			for (const auto& [function, pending] : pending_entries) {
+				const auto native = function->scriptData ? function->scriptData->jitFunction : nullptr;
+				if (native == nullptr || native == pending) {
+					result.missing_native_entry = function->GetDeclaration();
+					break;
+				}
+			}
 		}
 	}
 
 	result.out   = g_out;
 	result.hints = g_hints;
+	result.generic_handle_refs = g_aot_handle.refs;
 	engine->ShutDownAndRelease();
 	delete jit;
 	return result;
@@ -245,6 +401,28 @@ int main(int argc, char** argv) {
 			options.time_runs = std::atoi(argv[++i]);
 		} else if (arg == "--all") {
 			options.all = true;
+		} else if (arg == "--list-value") {
+			options.list_value = true;
+		} else if (arg == "--cast-fixture") {
+			options.cast_fixture = true;
+		} else if (arg == "--require-native") {
+			options.require_native = true;
+		} else if (arg == "--aot-shared-factory") {
+			options.aot_shared_factory = true;
+		} else if (arg == "--aot-generic-handle") {
+			options.aot_generic_handle = true;
+		} else if (arg == "--aot-suspend-line-cues") {
+			options.suspend_probe = SuspendProbe::line_cues;
+		} else if (arg == "--aot-suspend-inline-call") {
+			options.suspend_probe = SuspendProbe::inline_call;
+		} else if (arg == "--max-bytecode-bytes" && i + 1 < argc) {
+			const std::string_view limit = argv[++i];
+			const auto end = limit.data() + limit.size();
+			const auto parsed = std::from_chars(limit.data(), end, options.max_bytecode_bytes);
+			if (parsed.ec != std::errc{} || parsed.ptr != end) {
+				std::cerr << "invalid bytecode limit\n";
+				return 2;
+			}
 		} else if (arg == "--verbose") {
 			options.verbose = true;
 		} else if (std::filesystem::is_directory(std::filesystem::path(std::string(arg)))) {
@@ -262,7 +440,12 @@ int main(int argc, char** argv) {
 		}
 	}
 	if (scripts.empty()) {
-		std::cerr << "usage: angelsea-differential [--entry decl] [--blacklist n,n] [--fallback-after n] script.as...\n";
+		std::cerr << "usage: angelsea-differential [--entry decl] [--blacklist n,n] [--fallback-after n] "
+		             "[--max-bytecode-bytes n] [--require-native] script.as...\n";
+		return 2;
+	}
+	if (options.require_native && (options.only == 1 || std::getenv("ASEA_AOT") != nullptr)) {
+		std::cerr << "--require-native requires runtime JIT compilation\n";
 		return 2;
 	}
 
@@ -270,16 +453,42 @@ int main(int argc, char** argv) {
 	for (const auto& script : scripts) {
 		const Result vm  = run_once(script, options, options.only == 2);
 		const Result jit = options.only == 0 ? run_once(script, options, true) : vm;
-		const bool   valid = vm.error != "build failed" && vm.error != "entry point not found";
-		const bool   same = valid && vm.out == jit.out && vm.state == jit.state && vm.error == jit.error;
+		const bool   valid = vm.error != "build failed" && vm.error != "entry point not found"
+		                 && vm.error != "host registration failed";
+		bool         same = valid && vm.out == jit.out && vm.state == jit.state && vm.error == jit.error
+		                 && jit.missing_native_entry.empty();
+		if (options.list_value) {
+			same = same && vm.state == asEXECUTION_FINISHED && vm.out == "37\n" && vm.list_item_type_id >= 0
+			    && jit.list_item_type_id >= 0;
+			if (options.only == 0 && std::getenv("ASEA_AOT") != nullptr) {
+				same = same && vm.list_item_type_id != jit.list_item_type_id;
+			}
+		}
+		if (options.cast_fixture) {
+			same = same && vm.state == asEXECUTION_FINISHED && vm.out == "37\n"
+			    && vm.cast_type_id >= 0 && jit.cast_type_id >= 0;
+			const bool expect_shift = options.only == 0 && std::getenv("ASEA_AOT") != nullptr
+			                       && std::getenv("ASEA_SHIFT_CAST_ID") != nullptr;
+			same = same && ((vm.cast_type_id != jit.cast_type_id) == expect_shift);
+		}
+		if (options.aot_shared_factory || options.aot_generic_handle) {
+			same = same && vm.state == asEXECUTION_FINISHED && vm.out == "37\n";
+		}
+		if (options.aot_generic_handle) {
+			same = same && vm.generic_handle_refs == 1 && jit.generic_handle_refs == 1;
+		}
+		if (options.suspend_probe != SuspendProbe::none) {
+			same = same && vm.state == asEXECUTION_FINISHED && vm.suspend_probe_value == 42
+			    && jit.suspend_probe_value == 42;
+		}
 		std::cout << (same ? "ok       " : valid ? "MISMATCH " : "INVALID  ") << script << "  (jit notes: " << jit.hints
 		          << ")\n";
 		if (same && options.time_runs > 0 && options.only == 0) {
 			// Best of N, so a noisy machine does not decide the result.
 			double vm_best = vm.milliseconds, jit_best = jit.milliseconds;
 			for (int run = 1; run < options.time_runs; ++run) {
-				vm_best  = std::min(vm_best, run_once(script, options, false).milliseconds);
-				jit_best = std::min(jit_best, run_once(script, options, true).milliseconds);
+				vm_best  = (std::min)(vm_best, run_once(script, options, false).milliseconds);
+				jit_best = (std::min)(jit_best, run_once(script, options, true).milliseconds);
 			}
 			std::printf("  time     vm %9.2f ms   jit %9.2f ms   x%.2f\n", vm_best, jit_best, vm_best / jit_best);
 		}
@@ -287,6 +496,20 @@ int main(int argc, char** argv) {
 			++mismatches;
 			std::cout << "  vm : state=" << vm.state << " error=[" << vm.error << "] out=" << vm.out.size() << " bytes\n"
 			          << "  jit: state=" << jit.state << " error=[" << jit.error << "] out=" << jit.out.size() << " bytes\n";
+			if (!jit.missing_native_entry.empty()) {
+				std::cout << "  missing native entry for " << jit.missing_native_entry << '\n';
+			}
+			if (options.list_value) {
+				std::cout << "  ListItem type IDs: vm=" << vm.list_item_type_id << " jit=" << jit.list_item_type_id
+				          << '\n';
+			}
+			if (options.cast_fixture) {
+				std::cout << "  Cast type IDs: vm=" << vm.cast_type_id << " jit=" << jit.cast_type_id << '\n';
+			}
+			if (options.aot_generic_handle) {
+				std::cout << "  Host handle references: vm=" << vm.generic_handle_refs
+				          << " jit=" << jit.generic_handle_refs << '\n';
+			}
 			if (std::getenv("ASEA_SHOW_OUT") != nullptr) {
 				std::cout << "  vm out:  " << vm.out << "\n  jit out: " << jit.out << "\n";
 			}

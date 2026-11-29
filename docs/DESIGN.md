@@ -148,7 +148,8 @@ Releases before 2.37 call `asIJITCompiler::CompileFunction(function, &output)` w
 2.37+ calls `asIJITCompilerV2::NewFunction`. The adapter registers the function exactly as `NewFunction` does. The
 counting entry point is installed through `MirJit::set_jit_function`, which writes `scriptData->jitFunction` directly
 on V1 releases (the engine reads that field in `asBC_JitEntry`; `SetJITFunction` only exists from 2.37).
-`ReleaseJITFunction` does nothing: the code lives in MIR, and a V1 engine does not say which function it releases.
+`ReleaseJITFunction` has no function identity on V1. A function user-data callback retires its JIT records on
+destruction. Registration also retires any existing records when the engine reports the function again.
 Everything else that differs between releases is behind macros and helpers in `include/angelsea/detail/compat.hpp`.
 The object variables that start out null come from `objVariablePos` before 2.36, because the variable table has
 neither temporaries nor the `onHeap` flag there.
@@ -157,28 +158,34 @@ neither temporaries nor the `onHeap` flag there.
 
 `Jit::ExportModuleC(module, base)` runs the translator over a whole module (one translation unit, one set of runtime
 declarations) and writes `<base>.c` and `<base>.externs`. You compile the C with any compiler that accepts GNU
-extensions (clang or gcc, `-shared -O2 -DASEA_SUPPORT=1`, plus `-DASEA_ABI_MSVC=1` on Windows), which gives a library,
-and `Jit::LoadAot(module, library, manifest)` installs its entry points in a module built by the same script.
+extensions. On Linux use clang or gcc with `-shared -fPIC -O2 -fno-strict-aliasing -DASEA_SUPPORT=1`. On Windows, in
+Git Bash with the x64 or x86 MSVC environment initialized, run `CC=cl EXT=dll sh tests/aot/run.sh <differential.exe>
+<work-dir>`, as the Windows CI job does. It forces the compatibility header and sets `/DASEA_ABI_MSVC=1` only for x64
+targets. The result is a library, and `Jit::LoadAot(module, library, manifest)` installs its entry
+points in a module built by the same script.
 
 How the generated code stays free of run-specific addresses: the MIR path hands every address (script functions, native
 functions, type infos, global variables, string constants, the callee bytecode, the runtime helpers) to the linker by
-name. `aot_redirect_externs` (`src/angelsea/detail/aot.cpp`) rewrites each declaration of such a symbol into a macro that
-reads `asea_aot_ext[i]` with the declared type, and the library exports that table, the symbol names and the entry points
-(`asea_aot_ext`, `asea_aot_ext_names`, `asea_aot_functions`). The manifest gives every extern a kind and a key that is
-stable between runs: the declaration for functions and bytecode, `namespace::name` for globals, the hex of the characters
-for string constants, the type declaration for types.
+name. `aot_redirect_externs` (`src/angelsea/detail/aot.cpp`) rewrites each declaration of such a symbol into a macro
+that reads `asea_aot_ext[i]` with the declared type, and the library exports that table, the symbol names and the
+entry points (`asea_aot_ext`, `asea_aot_ext_names`, `asea_aot_functions`). The manifest gives every extern a kind and
+a key that is stable between runs: the declaration for functions and bytecode, `namespace::name` for globals, the hex
+of the characters for string constants, the type declaration for types.
 
-`LoadAot` resolves every symbol before it touches anything (a missing one rejects the whole library), checks each function
-against a hash of its instruction stream (a function changed since the export is skipped and keeps running in the VM or
-MIR), writes the `JitEntry` numbers the translator chose, drops the function from the lazy list and installs the entry
-point. The library is rejected when `ANGELSCRIPT_VERSION` differs, because the generated code uses the engine's
-structure offsets directly (`emit_hardcoded_vm_offsets`), so a library is also tied to the build of the engine and the
-compiler ABI it was made for.
+`LoadAot` checks the versioned bytecode fingerprint, which includes operands and uses stable keys for engine references.
+The manifest records direct calls and per-function extern use. The loader prunes stale functions and their direct
+callers, then resolves the remaining externs and prunes any users of unresolved symbols and their direct callers.
+It installs surviving entries with their exported `JitEntry` numbers. Each library image binds its extern table once.
+Regenerate artifacts that use an older fingerprint format. The library also requires the same AngelScript release,
+engine build and compiler ABI because its code uses engine structure offsets directly (`emit_hardcoded_vm_offsets`).
 
-Limits: only script functions and methods of the module are exported. The export was built with clang (Windows x64)
-and gcc 13 (Linux x64) and not tried with MSVC or on arm64 and macOS. `tests/aot/run.sh` exports, builds, loads and
-compares every script of the corpus against the VM running only AOT code: every runnable script matches on both
-platforms (29 on Linux).
+Limits: only script functions and methods of the module are exported. The export has been built with clang (Windows
+x64), gcc (Linux x64, i386, and arm64 under QEMU) and MSVC (Windows x64 and x86). The Windows x86 corpus run in CI is
+experimental, and macOS is not yet verified. `tests/aot/run.sh` runs each script of the corpus with the interpreter
+only, then again after installing AOT entries, and compares both outputs. It skips optional scripts when the preflight
+fails or the export artifacts are missing. When the outputs match but no AOT function was installed it fails with
+`LOAD FAIL`. A passing script may still run some functions in the interpreter. The 29-script corpus passed on both
+32-bit x86 targets at 0.3.0.
 
 ### 32-bit targets (no MIR)
 
@@ -190,7 +197,8 @@ code. The translator is the same on every target; only the step that turns the C
 What the translator assumes about the target, and where it is handled:
 
 - Pointer-sized operands use `AS_PTR_SIZE` and `sizeof(asPWORD)` (`var_types::pword` and `void_ptr` were 8 bytes); an
-  immediate of `asPWORD` is an `Immediate` of the integer of the same width, because `asPWORD` is its own type on 32-bit.
+  immediate of `asPWORD` is an `Immediate` of the integer of the same width, because `asPWORD` is its own type on
+  32-bit.
 - The ABI ladder in the generated C selects the application-call code with the compiler's own macros, and falls back to
   the generic ABI (`this` is the first stack argument, which is the Itanium i386 convention, so gcc and clang work).
   MSVC x86 has `AbiMask::WINDOWS_MSVC_X86`: C has no `__thiscall`, but `thiscall` is ECX for `this` and the rest on the
@@ -200,6 +208,29 @@ What the translator assumes about the target, and where it is handled:
   `/DASEA_ABI_MSVC=1` only for x64 targets (`VSCMD_ARG_TGT_ARCH`).
 
 A runtime compiler for 32-bit (TinyCC in-process) was measured and rejected, see `docs/BENCHMARKS.md`.
+
+## Inline primitive array indexing
+
+`JitConfig::array_access` lets the host describe a registered template's contiguous element storage. The translator
+matches a `CALLSYS` or `Thiscall1` against the named method on a generated template instance and checks the signature
+and calling convention. The method must return a primitive reference and take one `uint` by value. Registered
+specializations, object elements, variadic methods, and methods with receiver adjustments or argument cleanup use
+the system call path.
+
+Strict suspension (`hack_ignore_suspend = false`) disables inline array indexing. In this mode, the VM executes
+`CALLSYS` and `Thiscall1` so it can process suspension at the end of each call instruction.
+
+Generated C reads the buffer pointer and the current element count, compares the unsigned index, and writes the
+element address to the VM value register. It consumes the original stack arguments on success. A null receiver,
+null buffer or failed bounds check yields at the original instruction with the arguments intact. The VM runs the
+registered method or raises the null-pointer exception with its own context and source location. The inline success
+path executes without calling application code.
+
+Buffer and length loads stay at each access. Calls, handle assignments, and aliases can invalidate either value.
+The AOT fingerprint includes the template and method names, layout offsets, pointer and count widths, primitive
+element size for inlined calls, and records the suspension mode in every function fingerprint, so a cross-mode
+load rejects even a leaf without system calls. A mismatch prunes affected functions and their direct callers before
+installation.
 
 ## Register locals
 
@@ -231,25 +262,21 @@ An offset is promoted only if all of the following hold:
   slot.
 - Parameters (`offset <= 0`, including `this` at `0`) follow the same rules and
   are loaded from `fp` at entry.
+- Functions with `CALLINTF`, `CALLBND` or `CallPtr` keep all locals in the VM
+  frame.
 
 ### Spill and reload rules
 
 - **Prologue / late JIT entries**: all promoted locals are loaded from `fp` in
   the function prologue before `entryLabel` dispatch, covering both initial
   entry and VM-to-JIT re-entry.
-- **Calls and runtime helpers**: a callee never reads or writes the caller's
-  promoted slots (they are not address-taken), so nothing is reloaded after a
-  call and the locals stay in registers while a callee runs. Written promoted
-  locals are spilled to `fp` only where the frame is handed back to the VM:
-  before the `return;` that follows a script call whose callee did not return
-  normally, before the fallback call path, and before `asBC_Cast`.
+- **Calls and runtime helpers**: promoted locals stay in registers across
+  normal compiled returns from known script callees. Written promoted locals
+  are spilled before returning to the VM after a script call, before initiating
+  a script call through the VM helper, and before `asBC_Cast`.
   Direct application calls spill only with `experimental_spill_on_native_calls`
   (off by default): it keeps `GetVar` and `GetAddressOfVar` exact inside the
   callee at about 10% on loops that call `array::opIndex`.
-- **Functions that are not promoted**: any function with `CALLINTF`, `CALLBND`
-  or `CallPtr` keeps its variables in the frame, because each of those calls
-  leaves compiled code and re-enters through a `JitEntry` that would reload
-  every promoted local.
 - **VM fallbacks and exceptions**: `emit_error_handlers` spills all written
   promoted locals before `asea_set_internal_exception` in `err_*` handlers and
   at `vm:` before returning to the VM (including `SUSPEND` when

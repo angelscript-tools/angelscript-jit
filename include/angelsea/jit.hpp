@@ -36,8 +36,7 @@ class Jit final : public asIJITCompiler {
 	void CleanFunction(asIScriptFunction* scriptFunc, asJITFunction jitFunc) override;
 #else
 	/// Interface version 1 (releases before 2.37): the engine calls this when a function is finished. The function is
-	/// registered like NewFunction does and compiled lazily. Records of functions discarded with their module stay until
-	/// the engine is destroyed, because version 1 does not tell which function a released JIT function belonged to.
+	/// registered like NewFunction does. A function user-data callback clears its records when it is destroyed.
 	int  CompileFunction(asIScriptFunction* scriptFunc, asJITFunction* output) override;
 	void ReleaseJITFunction(asJITFunction func) override;
 #endif
@@ -76,9 +75,10 @@ class Jit final : public asIJITCompiler {
 	bool ExportModuleC(asIScriptModule& module, const char* path);
 
 	/// Ahead-of-time loader: installs the functions of a library built from the C written by \ref ExportModuleC.
-	/// \p library is the shared library (`.dll`, `.so`, `.dylib`) and \p manifest the `<path>.externs` file. Call it after
-	/// the module is built, before running it. Functions whose bytecode changed since the export are skipped, a library
-	/// made for another AngelScript release is rejected. Returns how many functions were installed.
+	/// \p library is the shared library (`.dll`, `.so`, `.dylib`) and \p manifest the `<path>.externs` file.
+	/// Call it after building the module and before running it. Changed functions and their direct callers are skipped.
+	/// The manifest and library must match the current fingerprint format and AngelScript release. Each library image
+	/// binds to one module per process. Returns how many functions were installed.
 	std::size_t LoadAot(asIScriptModule& module, const char* library, const char* manifest);
 
 	private:

@@ -23,6 +23,10 @@ extern std::stringstream out;
 
 angelsea::JitConfig get_test_jit_config();
 
+// Same as get_test_jit_config() but nothing is ever compiled, so scripts run in the interpreter. The JIT stays attached
+// because the engine calls it for the whole life of a V2 interface, including when it destroys functions.
+angelsea::JitConfig get_interpreter_test_config();
+
 struct EngineContext {
 	EngineContext(const angelsea::JitConfig& config = get_test_jit_config());
 

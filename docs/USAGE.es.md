@@ -33,6 +33,36 @@ También se pueden fijar parámetros por función con una función de retorno. P
 > [!WARNING]
 > El compilador JIT no es seguro entre hilos con contextos o motores de AngelScript multihilo.
 
+## Acceso directo a elementos de arreglos de tipos primitivos
+
+Configura `config.array_access` antes de crear el JIT si la aplicación registra una plantilla de arreglo de un solo
+parámetro con un método de indexación sin efectos secundarios. El método debe recibir exactamente un `uint` por
+valor y devolver una referencia al elemento. Deja `template_name` vacío para desactivar la optimización.
+Usa `template_namespace` vacío para una plantilla registrada en el espacio de nombres global.
+
+Por ejemplo, si registras `containers::sequence<T>` y tus tipos `HostArray` y `HostBuffer` tienen disposición
+estándar,
+calcula los desplazamientos a partir de esos tipos en cada plataforma. `HostArray::storage` guarda el puntero al
+búfer, `HostBuffer::length` es un `asUINT` y `HostBuffer::first_element` marca el comienzo de los elementos.
+
+```cpp
+config.array_access = {
+    .template_name = "sequence",
+    .template_namespace = "containers",
+    .index_method = "opIndex", // También es el valor predeterminado.
+    .buffer_offset = offsetof(HostArray, storage),
+    .count_offset = offsetof(HostBuffer, length),
+    .data_offset = offsetof(HostBuffer, first_element),
+};
+```
+
+Usa campos con alineación natural y almacena los elementos de forma contigua con el tamaño que indica el SDK para
+cada tipo primitivo. La ruta rápida admite `bool`, enteros con y sin signo, `float` y `double`. Con un objeto o búfer
+nulo, o un índice fuera de los límites, la VM ejecuta la instrucción original. La suspensión estricta
+(`hack_ignore_suspend = false`) desactiva la ruta rápida de los arreglos y usa la llamada habitual de la VM. Los
+elementos de tipo objeto o manejador usan la llamada habitual. Usa el mismo descriptor y valor de
+`hack_ignore_suspend` al exportar y al cargar código AOT para estas funciones.
+
 ## Por adelantado (AOT)
 
 `Jit::ExportModuleC` escribe `<base>.c` y `<base>.externs`. Compila el C con gcc, clang o MSVC en una biblioteca compartida e instálala con `Jit::LoadAot`. Consulta [DESIGN.md](DESIGN.md) (en inglés).

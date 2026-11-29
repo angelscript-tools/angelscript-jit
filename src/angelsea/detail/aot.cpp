@@ -23,6 +23,14 @@ void* aot_open_library(const char* path) {
 #endif
 }
 
+void aot_close_library(void* library) {
+#if defined(_WIN32)
+	FreeLibrary(reinterpret_cast<HMODULE>(library));
+#else
+	dlclose(library);
+#endif
+}
+
 void* aot_symbol(void* library, const char* name) {
 #if defined(_WIN32)
 	return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(library), name));
@@ -151,6 +159,7 @@ std::string aot_redirect_externs(
     const std::vector<std::string>& table_symbols,
     const std::vector<AotFunction>& functions,
     int                             angelscript_version,
+    unsigned long long              export_id,
     std::vector<std::string>&       used_symbols
 ) {
 	const std::unordered_set<std::string>      table{table_symbols.begin(), table_symbols.end()};
@@ -185,9 +194,13 @@ std::string aot_redirect_externs(
 	}
 
 	// the tables: sized at the end, when every symbol is known
-	out += "\nASEA_AOT_EXPORT void* asea_aot_ext[" + std::to_string(used_symbols.empty() ? 1 : used_symbols.size()) + "];\n";
+	out += "\nASEA_AOT_EXPORT void* asea_aot_ext["
+	       + std::to_string(used_symbols.empty() ? 1 : used_symbols.size()) + "];\n";
 	out += "ASEA_AOT_EXPORT const unsigned asea_aot_ext_count = " + std::to_string(used_symbols.size()) + ";\n";
 	out += "ASEA_AOT_EXPORT const int asea_aot_version = " + std::to_string(angelscript_version) + ";\n";
+	out += "ASEA_AOT_EXPORT const int asea_aot_fingerprint_version = "
+	       + std::to_string(AOT_FINGERPRINT_VERSION) + ";\n";
+	out += "ASEA_AOT_EXPORT const unsigned long long asea_aot_export_id = " + std::to_string(export_id) + "ULL;\n";
 	out += "ASEA_AOT_EXPORT const char* const asea_aot_ext_names[] = {";
 	for (const auto& name : used_symbols) {
 		out += "\"" + name + "\",";

@@ -12,6 +12,7 @@
 #include <as_scriptobject.h>
 #include <as_texts.h>
 #include <bit>
+#include <cstring>
 #include <fmt/format.h>
 
 static asCContext&      asea_get_context(asSVMRegisters* regs) { return static_cast<asCContext&>(*regs->ctx); }
@@ -54,6 +55,8 @@ inline int asea_prepare_script_stack_common(
 	if (old_length >= callstack.GetCapacity()) [[unlikely]] {
 		if (ASEA_MAX_CALLSTACK_SIZE(engine) > 0 && old_length >= ASEA_MAX_CALLSTACK_SIZE(engine) * CALLSTACK_FRAME_SIZE) {
 			// the call stack is too big to grow further
+			vm_registers->programPointer = pc;
+			vm_registers->stackPointer   = sp;
 			ctx.SetInternalException(TXT_STACK_OVERFLOW);
 			return 1;
 		}
@@ -76,9 +79,9 @@ inline int asea_prepare_script_stack_common(
 
 	ctx.m_currentFunction = &fn;
 
-	// pc and fp registers are not manipulated by stack block logic, don't bother storing them.
-	// sp is, though, and we need to write it either way as the caller *does* want us to commit sp
-	vm_registers->stackPointer = sp;
+	// Stack growth can raise an exception after the caller's frame has been pushed.
+	vm_registers->programPointer = script_data.byteCode.AddressOf();
+	vm_registers->stackPointer   = sp;
 
 	angelsea_assert(ctx.m_stackBlocks.GetLength() != 0);
 
@@ -99,7 +102,6 @@ inline int asea_prepare_script_stack_common(
 	}
 
 	vm_registers->stackPointer -= script_data.variableSpace;
-	vm_registers->programPointer    = script_data.byteCode.AddressOf();
 	vm_registers->stackFramePointer = new_sp;
 
 	return 0;
@@ -126,7 +128,20 @@ int asea_prepare_script_stack_and_vars(
 		return 1;
 	}
 
-	memset(vm_registers->stackPointer, 0, fn.scriptData->variableSpace * sizeof(asDWORD));
+	const auto& script_data = *fn.scriptData;
+	auto* const frame       = vm_registers->stackFramePointer;
+#if ANGELSCRIPT_VERSION >= 23600
+	for (asUINT n = script_data.variables.GetLength(); n-- > 0;) {
+		const asSScriptVariable& var = *script_data.variables[n];
+		if (var.stackOffset > 0 && var.onHeap && (var.type.IsObject() || var.type.IsFuncdef())) {
+			std::memset(frame - var.stackOffset, 0, sizeof(asPWORD));
+		}
+	}
+#else
+	for (asUINT n = script_data.objVariablesOnHeap; n-- > 0;) {
+		std::memset(frame - script_data.objVariablePos[n], 0, sizeof(asPWORD));
+	}
+#endif
 
 	return 0;
 }
@@ -213,6 +228,41 @@ void* asea_new_script_object(asCObjectType* obj_type) {
 void* asea_alloc(asQWORD size) { return userAlloc(size); }
 
 void asea_free(void* ptr) { userFree(ptr); }
+
+int asea_alloc_list(void* slot, asDWORD size) {
+#ifndef WIP_16BYTE_ALIGN
+	void* buffer = asAllocMem(size);
+#else
+	void* buffer = asNEWARRAYALIGNED(asBYTE, size, MAX_TYPE_ALIGNMENT);
+#endif
+	std::memcpy(slot, &buffer, sizeof(buffer));
+	if (buffer == nullptr) {
+		return 1;
+	}
+	std::memset(buffer, 0, size);
+	return 0;
+}
+
+int asea_set_list_entry(void* buffer, asDWORD offset, asDWORD value) {
+	if (buffer == nullptr) {
+		return 1;
+	}
+	std::memcpy(static_cast<asBYTE*>(buffer) + offset, &value, sizeof(value));
+	return 0;
+}
+
+void* asea_list_element(void* buffer, asDWORD offset) {
+	return buffer != nullptr ? static_cast<asBYTE*>(buffer) + offset : nullptr;
+}
+
+void asea_free_list(asSVMRegisters* vm_registers, void* buffer) {
+	// The internal pattern type belongs to the engine that built this bytecode.
+	asPWORD type_arg;
+	std::memcpy(&type_arg, vm_registers->programPointer + 1, sizeof(type_arg));
+	auto& engine = asea_get_engine(vm_registers);
+	engine.DestroyList(static_cast<asBYTE*>(buffer), std::bit_cast<asCObjectType*>(type_arg));
+	engine.CallFree(buffer);
+}
 
 int asea_powi(int base, int exponent, int* overflow) {
 	bool flag = false;

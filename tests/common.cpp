@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "arraylayout.hpp"
 #include "common.hpp"
 #include "angelscript.h"
 #include "angelsea/config.hpp"
 
 #include <iostream>
+#include <limits>
 #include <scriptarray/scriptarray.h>
 #include <scriptbuilder/scriptbuilder.h>
 #include <scriptstdstring/scriptstdstring.h>
@@ -81,12 +83,20 @@ angelsea::JitConfig get_test_jit_config() {
 			.human_readable = true
 		},
 	};
+	config.array_access = array_fixture::layout();
 
 #ifndef ASEA_NO_DEBUG
 	set_env_int_variable("ASEA_MIR_DEBUG_LEVEL", config.debug.mir_debug_level);
 	set_env_int_variable("ASEA_MIR_OPT_LEVEL", config.mir_optimization_level);
 #endif
 
+	return config;
+}
+
+angelsea::JitConfig get_interpreter_test_config() {
+	auto config                              = get_test_jit_config();
+	config.triggers.eager                    = false;
+	config.triggers.hits_before_func_compile = (std::numeric_limits<std::size_t>::max)();
 	return config;
 }
 

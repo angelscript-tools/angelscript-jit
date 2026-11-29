@@ -13,7 +13,7 @@ class asCScriptObject;
 
 // NOTE: all of these function declarations should be:
 // - mirrored in the generated header in runtimeheader.hpp
-// - registered to MIR in jitcompiler.cpp
+// - registered to MIR and AOT in mirjit.cpp
 
 extern "C" {
 /// \brief Calls a script function by pointer (from m_engine->scriptFunctions).
@@ -44,9 +44,8 @@ int asea_prepare_script_stack(
     asDWORD*           fp
 );
 
-/// \brief Same as \ref asea_prepare_script_stack but also makes space for variables by bumping the stack pointer and
-/// clears out whatever variables needs to be. This function variant is useful when the concrete function is only known
-/// at runtime.
+/// \brief Same as \ref asea_prepare_script_stack with zero initialization of the callee's local area.
+/// Used when a callee resolved at runtime needs stack growth.
 [[gnu::hot]]
 int asea_prepare_script_stack_and_vars(
     asSVMRegisters*    vm_registers,
@@ -90,6 +89,11 @@ void* asea_alloc(asQWORD size);
 [[gnu::hot]]
 void asea_free(void* ptr);
 
+int   asea_alloc_list(void* slot, asDWORD size);
+int   asea_set_list_entry(void* buffer, asDWORD offset, asDWORD value);
+void* asea_list_element(void* buffer, asDWORD offset);
+void  asea_free_list(asSVMRegisters* vm_registers, void* buffer);
+
 /// Integer exponentiation of the VM (`as_powi` and friends); \p overflow is set when the result does not fit.
 int           asea_powi(int base, int exponent, int* overflow);
 asDWORD       asea_powu(asDWORD base, asDWORD exponent, int* overflow);
@@ -112,6 +116,12 @@ static constexpr asPWORD asea_offset_scriptfn_scriptdata = offsetof(asCScriptFun
 static constexpr asPWORD asea_offset_scriptfn_functype   = offsetof(asCScriptFunction, funcType);
 static constexpr asPWORD asea_offset_scriptdata_jitfunction
     = offsetof(asCScriptFunction::ScriptFunctionData, jitFunction);
+static constexpr asPWORD asea_offset_scriptdata_bytecode
+    = offsetof(asCScriptFunction::ScriptFunctionData, byteCode);
+static constexpr asPWORD asea_offset_scriptdata_stackneeded
+    = offsetof(asCScriptFunction::ScriptFunctionData, stackNeeded);
+static constexpr asPWORD asea_offset_scriptdata_variablespace
+    = offsetof(asCScriptFunction::ScriptFunctionData, variableSpace);
 
 // objType is protected before 2.38; a derived type may name it
 struct asea_script_object_peek : asCScriptObject {

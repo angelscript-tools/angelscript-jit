@@ -192,6 +192,10 @@ void asea_cast(asSVMRegisters* vm_registers, asCScriptObject* obj, asDWORD type_
 void* asea_resolve_virtual_function(void* obj, void* function);
 void* asea_alloc(asQWORD size);
 void  asea_free(void* ptr);
+int   asea_alloc_list(void* slot, asDWORD size);
+int   asea_set_list_entry(void* buffer, asDWORD offset, asDWORD value);
+void* asea_list_element(void* buffer, asDWORD offset);
+void  asea_free_list(asSVMRegisters* vm_registers, void* buffer);
 
 typedef void (*asea_jit_fn)(asSVMRegisters*, asPWORD);
 
