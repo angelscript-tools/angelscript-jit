@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-29
+
 ### Added
 
 - Opt-in primitive array indexing for JIT and AOT through `JitConfig::array_access`. AOT validates the host layout
@@ -46,7 +48,7 @@
   fingerprint text is unchanged, so existing artifacts still load.
 - Print the first differing lines when an AOT corpus script mismatches, so the CI log shows the cause.
 
-**Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.2...HEAD
+**Full Changelog**: https://github.com/angelscript-tools/angelscript-jit/compare/v0.3.2...v0.3.3
 
 ## [0.3.2] - 2026-11-28
 
