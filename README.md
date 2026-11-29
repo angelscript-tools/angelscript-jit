@@ -104,6 +104,7 @@ Open an [issue](https://github.com/angelscript-tools/angelscript-jit/issues) wit
 | [angelscript-debugger-example](https://github.com/angelscript-tools/angelscript-debugger-example) | A host that shows how to use the debugger |
 | [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Patched SDK builds of older AngelScript releases |
 | [tree-sitter-angelscript](https://github.com/angelscript-tools/tree-sitter-angelscript) | Tree-sitter grammar the language server uses |
+| [angelscript-api-dumper](https://github.com/angelscript-tools/angelscript-api-dumper) | Writes `.as.predefined` stubs from a running engine |
 
 ### Similar projects
 

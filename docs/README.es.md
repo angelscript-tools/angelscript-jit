@@ -108,6 +108,7 @@ Abre una [incidencia](https://github.com/angelscript-tools/angelscript-jit/issue
 | [angelscript-debugger-example](https://github.com/angelscript-tools/angelscript-debugger-example) | Una aplicación que muestra cómo usar el depurador |
 | [angelscript-engine](https://github.com/angelscript-tools/angelscript-engine) | Compilaciones del SDK parcheado de versiones anteriores de AngelScript |
 | [tree-sitter-angelscript](https://github.com/angelscript-tools/tree-sitter-angelscript) | Gramática de Tree-sitter que usa el servidor de lenguaje |
+| [angelscript-api-dumper](https://github.com/angelscript-tools/angelscript-api-dumper) | Escribe stubs `.as.predefined` desde un motor en ejecución |
 
 ### Proyectos similares
 
